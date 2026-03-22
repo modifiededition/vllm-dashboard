@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>vLLM Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+/* ── Reset & Base ──────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+    --bg:          #0d1117;
+    --bg-card:     #161b22;
+    --bg-card-alt: #1c2333;
+    --border:      #30363d;
+    --text:        #e6edf3;
+    --text-dim:    #8b949e;
+    --blue:        #58a6ff;
+    --green:       #3fb950;
+    --orange:      #d29922;
+    --red:         #f85149;
+    --purple:      #bc8cff;
+    --cyan:        #39d2c0;
+    --pink:        #f778ba;
+    --radius:      10px;
+}
+html { font-size: 14px; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+/* ── Header ────────────────────────────────────────────── */
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.header-left { display: flex; align-items: center; gap: 16px; }
+.header-left h1 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    background: linear-gradient(135deg, var(--blue), var(--purple));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+}
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+.status-badge.connected    { background: rgba(63,185,80,0.15); color: var(--green); }
+.status-badge.disconnected { background: rgba(248,81,73,0.15); color: var(--red); }
+.status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.status-badge.connected .status-dot    { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+.status-badge.disconnected .status-dot { background: var(--red); }
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.4; }
+}
+
+.header-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+.model-name { font-weight: 600; font-size: 0.95rem; color: var(--text); }
+.server-url { font-size: 0.78rem; color: var(--text-dim); font-family: monospace; }
+
+.header-right { display: flex; align-items: center; gap: 8px; }
+.btn {
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-card-alt);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 500;
+    transition: all 0.15s;
+}
+.btn:hover { border-color: var(--blue); background: rgba(88,166,255,0.1); }
+.btn.active { border-color: var(--orange); color: var(--orange); }
+
+/* ── Main Layout ───────────────────────────────────────── */
+main { padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
+
+/* ── Metric Cards ──────────────────────────────────────── */
+.cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    border-left: 3px solid var(--border);
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.card:hover { box-shadow: 0 2px 12px rgba(0,0,0,0.3); }
+.card[data-accent="blue"]   { border-left-color: var(--blue); }
+.card[data-accent="orange"] { border-left-color: var(--orange); }
+.card[data-accent="green"]  { border-left-color: var(--green); }
+.card[data-accent="purple"] { border-left-color: var(--purple); }
+.card[data-accent="cyan"]   { border-left-color: var(--cyan); }
+.card[data-accent="pink"]   { border-left-color: var(--pink); }
+.card-label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+}
+.card-value {
+    font-size: 1.7rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+.card-sub {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    margin-top: 4px;
+}
+
+/* ── Charts Grid ───────────────────────────────────────── */
+.charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+    margin-bottom: 20px;
+}
+@media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+.chart-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+}
+.chart-box h3 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.chart-box canvas { width: 100% !important; height: 220px !important; }
+
+/* ── Latency Table ─────────────────────────────────────── */
+.latency-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-bottom: 20px;
+}
+.latency-section h3 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.latency-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.latency-table th, .latency-table td {
+    padding: 8px 16px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.latency-table th {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+}
+.latency-table td { font-size: 0.9rem; }
+.latency-table td:first-child, .latency-table th:first-child { text-align: left; font-weight: 600; }
+.latency-table tr:not(:last-child) td { border-bottom: 1px solid rgba(48,54,61,0.5); }
+.latency-table .label-cell { color: var(--text-dim); font-size: 0.8rem; }
+
+/* ── Connecting Overlay ────────────────────────────────── */
+.overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(13,17,23,0.85);
+    z-index: 100;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    gap: 12px;
+}
+.overlay.visible { display: flex; }
+.overlay .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--blue);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.overlay p { color: var(--text-dim); font-size: 0.95rem; }
+.overlay .error-msg { color: var(--red); font-size: 0.85rem; margin-top: 4px; }
+
+/* ── Tab Bar ────────────────────────────────────────────── */
+.tab-bar {
+    display: flex;
+    gap: 2px;
+    padding: 0 24px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+}
+.tab-btn {
+    padding: 10px 20px;
+    border: none;
+    background: none;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+    font-family: inherit;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active {
+    color: var(--blue);
+    border-bottom-color: var(--blue);
+}
+
+/* ── Export Modal ───────────────────────────────────────── */
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 200;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.modal {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px 28px;
+    min-width: 360px;
+    max-width: 440px;
+}
+.modal h3 { font-size: 1.05rem; margin-bottom: 6px; }
+.modal-desc { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 16px; }
+.modal-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+.modal-fields label { display: flex; flex-direction: column; gap: 4px; }
+.modal-fields label span { font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+.modal-fields input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    font-family: inherit;
+}
+.modal-fields input:focus { outline: none; border-color: var(--blue); }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.modal-primary { background: rgba(88,166,255,0.15); border-color: var(--blue); color: var(--blue); }
+.modal-primary:hover { background: rgba(88,166,255,0.25); }
+
+/* ── Footer ────────────────────────────────────────────── */
+footer {
+    text-align: center;
+    padding: 16px;
+    color: var(--text-dim);
+    font-size: 0.75rem;
+}
+</style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────── -->
+<header>
+    <div class="header-left">
+        <h1>vLLM Dashboard</h1>
+        <div class="status-badge disconnected" id="status-badge">
+            <span class="status-dot"></span>
+            <span id="status-text">Connecting...</span>
+        </div>
+    </div>
+    <div class="header-center">
+        <span class="model-name" id="model-name">—</span>
+        <span class="server-url" id="server-url">—</span>
+    </div>
+    <div class="header-right">
+        <button class="btn" id="pause-btn" title="Pause / Resume live updates">Pause</button>
+        <button class="btn" id="export-btn" title="Download collected metrics as CSV">Export CSV</button>
+    </div>
+</header>
+
+<!-- ── Tab Bar ──────────────────────────────────────────── -->
+<nav class="tab-bar">
+    <button class="tab-btn active" data-tab="server" onclick="switchTab('server')">Server Metrics</button>
+    <button class="tab-btn" data-tab="hardware" onclick="switchTab('hardware')">Hardware Metrics</button>
+</nav>
+
+<!-- ── Export Modal ─────────────────────────────────────── -->
+<div class="modal-backdrop" id="export-modal" style="display:none;">
+    <div class="modal">
+        <h3>Export CSV</h3>
+        <p class="modal-desc">Select a time range to export, or download all collected data.</p>
+        <p class="modal-desc" id="export-available" style="color:var(--blue);margin-bottom:8px;">—</p>
+        <div class="modal-fields">
+            <label>
+                <span>From</span>
+                <input type="datetime-local" id="export-start" step="1">
+            </label>
+            <label>
+                <span>To</span>
+                <input type="datetime-local" id="export-end" step="1">
+            </label>
+        </div>
+        <p class="modal-desc" id="export-info" style="margin-top:-6px;margin-bottom:12px;">—</p>
+        <div class="modal-actions">
+            <button class="btn" id="export-all-btn">Export All</button>
+            <button class="btn modal-primary" id="export-range-btn">Export Range</button>
+            <button class="btn" id="export-cancel-btn">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- ── Connecting Overlay ──────────────────────────────── -->
+<div class="overlay visible" id="overlay">
+    <div class="spinner"></div>
+    <p>Connecting to vLLM server...</p>
+    <p class="error-msg" id="overlay-error"></p>
+</div>
+
+<!-- ── Main Content ────────────────────────────────────── -->
+<main>
+    <!-- ======= SERVER TAB ======= -->
+    <div id="tab-server">
+    <!-- Metric Cards -->
+    <section class="cards-grid">
+        <div class="card" data-accent="blue">
+            <div class="card-label">Requests Running</div>
+            <div class="card-value" id="v-running">—</div>
+        </div>
+        <div class="card" data-accent="orange">
+            <div class="card-label">Requests Waiting</div>
+            <div class="card-value" id="v-waiting">—</div>
+        </div>
+        <div class="card" data-accent="green">
+            <div class="card-label">Prompt Tok/s</div>
+            <div class="card-value" id="v-prompt-tps">—</div>
+        </div>
+        <div class="card" data-accent="purple">
+            <div class="card-label">Generation Tok/s</div>
+            <div class="card-value" id="v-gen-tps">—</div>
+        </div>
+        <div class="card" data-accent="cyan">
+            <div class="card-label">KV Cache Usage</div>
+            <div class="card-value" id="v-kv-cache">—</div>
+            <div class="card-sub" id="v-kv-bar-wrap" style="margin-top:8px;">
+                <div style="height:4px;background:var(--border);border-radius:2px;overflow:hidden;">
+                    <div id="v-kv-bar" style="height:100%;width:0%;background:var(--cyan);border-radius:2px;transition:width 0.5s;"></div>
+                </div>
+            </div>
+        </div>
+        <div class="card" data-accent="pink">
+            <div class="card-label">Requests / sec</div>
+            <div class="card-value" id="v-rps">—</div>
+            <div class="card-sub">Total: <span id="v-total-req">0</span> &nbsp; Preemptions: <span id="v-preempt">0</span></div>
+        </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="charts-grid">
+        <div class="chart-box">
+            <h3>Request Activity</h3>
+            <canvas id="chart-requests"></canvas>
+        </div>
+        <div class="chart-box">
+            <h3>Token Throughput</h3>
+            <canvas id="chart-tokens"></canvas>
+        </div>
+        <div class="chart-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                <h3 style="margin-bottom:0">Latency p50 (Median)</h3>
+                <div style="display:flex;gap:4px;">
+                    <button class="btn latency-unit-btn active" data-unit="ms" onclick="setLatencyUnit('ms')">ms</button>
+                    <button class="btn latency-unit-btn" data-unit="s" onclick="setLatencyUnit('s')">s</button>
+                </div>
+            </div>
+            <canvas id="chart-latency"></canvas>
+        </div>
+        <div class="chart-box">
+            <h3>Cache Utilization</h3>
+            <canvas id="chart-cache"></canvas>
+        </div>
+    </section>
+
+    <!-- Latency Breakdown -->
+    <section class="latency-section">
+        <h3>Latency Breakdown</h3>
+        <table class="latency-table">
+            <thead>
+                <tr><th>Metric</th><th>p50</th><th>p95</th><th>p99</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="label-cell">Time to First Token (TTFT)</td>
+                    <td id="lat-ttft-50">—</td><td id="lat-ttft-95">—</td><td id="lat-ttft-99">—</td>
+                </tr>
+                <tr>
+                    <td class="label-cell">Time per Output Token (TPOT)</td>
+                    <td id="lat-tpot-50">—</td><td id="lat-tpot-95">—</td><td id="lat-tpot-99">—</td>
+                </tr>
+                <tr>
+                    <td class="label-cell">Inter-Token Latency (ITL)</td>
+                    <td id="lat-itl-50">—</td><td id="lat-itl-95">—</td><td id="lat-itl-99">—</td>
+                </tr>
+                <tr>
+                    <td class="label-cell">End-to-End Latency (E2E)</td>
+                    <td id="lat-e2e-50">—</td><td id="lat-e2e-95">—</td><td id="lat-e2e-99">—</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    </div><!-- /tab-server -->
+
+    <!-- ======= HARDWARE TAB ======= -->
+    <div id="tab-hardware" style="display:none;">
+    <section class="cards-grid" id="gpu-section">
+        <div class="card" data-accent="green">
+            <div class="card-label">GPU Utilization</div>
+            <div class="card-value" id="v-gpu-util">—</div>
+            <div class="card-sub" style="margin-top:8px;">
+                <div style="height:4px;background:var(--border);border-radius:2px;overflow:hidden;">
+                    <div id="v-gpu-util-bar" style="height:100%;width:0%;background:var(--green);border-radius:2px;transition:width 0.5s;"></div>
+                </div>
+            </div>
+        </div>
+        <div class="card" data-accent="blue">
+            <div class="card-label">GPU Memory</div>
+            <div class="card-value" id="v-gpu-mem">—</div>
+            <div class="card-sub" id="v-gpu-mem-detail">— / — MB</div>
+        </div>
+        <div class="card" data-accent="orange">
+            <div class="card-label">Temperature</div>
+            <div class="card-value" id="v-gpu-temp">—</div>
+        </div>
+        <div class="card" data-accent="red">
+            <div class="card-label">Power Draw</div>
+            <div class="card-value" id="v-gpu-power">—</div>
+            <div class="card-sub" id="v-gpu-power-detail">— / — W</div>
+        </div>
+        <div class="card" data-accent="purple">
+            <div class="card-label">SM Clock</div>
+            <div class="card-value" id="v-gpu-clock">—</div>
+            <div class="card-sub" id="v-gpu-clock-detail">Max: — MHz</div>
+        </div>
+        <div class="card" data-accent="cyan">
+            <div class="card-label">GPU</div>
+            <div class="card-value" id="v-gpu-name" style="font-size:1rem;">—</div>
+            <div class="card-sub">Mem Bandwidth: <span id="v-gpu-membw">—</span></div>
+        </div>
+    </section>
+
+    <section class="charts-grid" id="gpu-charts-section">
+        <div class="chart-box">
+            <h3>GPU Utilization & Temperature</h3>
+            <canvas id="chart-gpu-util"></canvas>
+        </div>
+        <div class="chart-box">
+            <h3>GPU Power & Clock</h3>
+            <canvas id="chart-gpu-power"></canvas>
+        </div>
+    </section>
+    </div><!-- /tab-hardware -->
+</main>
+
+<footer>
+    vLLM Dashboard &mdash; Polling every <span id="poll-interval">2</span>s &mdash; <span id="data-points">0</span> data points collected
+</footer>
+
+<!-- ── JavaScript ──────────────────────────────────────── -->
+<script>
+// ── Formatting helpers ─────────────────────────────────
+function fmtNum(n) {
+    if (n == null) return '—';
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+    if (n >= 100) return Math.round(n).toString();
+    if (n >= 10)  return n.toFixed(1);
+    return n.toFixed(2);
+}
+function fmtInt(n) {
+    if (n == null) return '—';
+    return Math.round(n).toLocaleString();
+}
+function fmtPct(ratio) {
+    if (ratio == null) return '—';
+    return (ratio * 100).toFixed(1) + '%';
+}
+function fmtLat(sec) {
+    if (sec == null || sec === 0) return '—';
+    if (sec < 0.001)  return (sec * 1e6).toFixed(0) + ' \u00B5s';
+    if (sec < 1)       return (sec * 1e3).toFixed(1) + ' ms';
+    return sec.toFixed(2) + ' s';
+}
+function fmtTime(ts) {
+    const d = new Date(ts * 1000);
+    return d.toLocaleTimeString([], { hour12: false });
+}
+
+// ── Chart configuration ────────────────────────────────
+const CHART_OPTS_BASE = {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: { duration: 300 },
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+        legend: { position: 'top', labels: { color: '#8b949e', boxWidth: 12, padding: 12, font: { size: 11 } } },
+        tooltip: { backgroundColor: '#1c2333', borderColor: '#30363d', borderWidth: 1, titleColor: '#e6edf3', bodyColor: '#e6edf3', padding: 10 },
+    },
+    scales: {
+        x: { ticks: { color: '#8b949e', maxTicksLimit: 10, font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+        y: { beginAtZero: true, ticks: { color: '#8b949e', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+    },
+};
+function cloneOpts(yLabel) {
+    const o = JSON.parse(JSON.stringify(CHART_OPTS_BASE));
+    if (yLabel) o.scales.y.title = { display: true, text: yLabel, color: '#8b949e', font: { size: 10 } };
+    return o;
+}
+
+function mkDataset(label, color, dashed) {
+    return {
+        label,
+        data: [],
+        borderColor: color,
+        backgroundColor: color + '18',
+        borderWidth: dashed ? 1.5 : 2,
+        borderDash: dashed ? [4, 3] : [],
+        pointRadius: 0,
+        tension: 0.3,
+        fill: false,
+    };
+}
+
+// ── Initialize charts ──────────────────────────────────
+const ctxReq = document.getElementById('chart-requests').getContext('2d');
+const chartReq = new Chart(ctxReq, {
+    type: 'line',
+    data: { labels: [], datasets: [ mkDataset('Running', '#58a6ff'), mkDataset('Waiting', '#d29922') ] },
+    options: cloneOpts('Requests'),
+});
+
+const ctxTok = document.getElementById('chart-tokens').getContext('2d');
+const chartTok = new Chart(ctxTok, {
+    type: 'line',
+    data: { labels: [], datasets: [ mkDataset('Prompt tok/s', '#3fb950'), mkDataset('Gen tok/s', '#bc8cff') ] },
+    options: cloneOpts('Tokens / sec'),
+});
+
+const ctxLat = document.getElementById('chart-latency').getContext('2d');
+const latOpts = cloneOpts('Milliseconds');
+latOpts.plugins.tooltip.callbacks = { label: (ctx) => ctx.dataset.label + ': ' + fmtLat(ctx.parsed.y / 1000) };
+const chartLat = new Chart(ctxLat, {
+    type: 'line',
+    data: { labels: [], datasets: [
+        mkDataset('TTFT p50', '#58a6ff'),
+        mkDataset('TPOT p50', '#3fb950'),
+        mkDataset('ITL p50',  '#d29922'),
+        mkDataset('E2E p50',  '#f85149'),
+    ]},
+    options: latOpts,
+});
+
+const ctxCache = document.getElementById('chart-cache').getContext('2d');
+const cacheOpts = cloneOpts('%');
+cacheOpts.scales.y.max = 1;
+cacheOpts.plugins.tooltip.callbacks = { label: (ctx) => ctx.dataset.label + ': ' + fmtPct(ctx.parsed.y) };
+const chartCache = new Chart(ctxCache, {
+    type: 'line',
+    data: { labels: [], datasets: [ mkDataset('KV Cache', '#39d2c0'), mkDataset('Prefix Hit Rate', '#3fb950') ] },
+    options: cacheOpts,
+});
+
+// ── GPU Charts ─────────────────────────────────────────
+const ctxGpuUtil = document.getElementById('chart-gpu-util').getContext('2d');
+const gpuUtilOpts = cloneOpts('%');
+gpuUtilOpts.scales.y.max = 100;
+gpuUtilOpts.scales.y2 = JSON.parse(JSON.stringify(gpuUtilOpts.scales.y));
+gpuUtilOpts.scales.y2.position = 'right';
+gpuUtilOpts.scales.y2.title = { display: true, text: '°C', color: '#8b949e', font: { size: 10 } };
+gpuUtilOpts.scales.y2.max = 100;
+gpuUtilOpts.scales.y2.grid = { drawOnChartArea: false };
+const chartGpuUtil = new Chart(ctxGpuUtil, {
+    type: 'line',
+    data: { labels: [], datasets: [
+        mkDataset('GPU Util %', '#3fb950'),
+        mkDataset('Mem BW Util %', '#58a6ff'),
+        { ...mkDataset('Temp °C', '#f85149'), yAxisID: 'y2', borderDash: [4, 3], borderWidth: 1.5 },
+    ]},
+    options: gpuUtilOpts,
+});
+
+const ctxGpuPower = document.getElementById('chart-gpu-power').getContext('2d');
+const gpuPowerOpts = cloneOpts('Watts');
+gpuPowerOpts.scales.y2 = JSON.parse(JSON.stringify(gpuPowerOpts.scales.y));
+gpuPowerOpts.scales.y2.position = 'right';
+gpuPowerOpts.scales.y2.title = { display: true, text: 'MHz', color: '#8b949e', font: { size: 10 } };
+gpuPowerOpts.scales.y2.grid = { drawOnChartArea: false };
+const chartGpuPower = new Chart(ctxGpuPower, {
+    type: 'line',
+    data: { labels: [], datasets: [
+        mkDataset('Power Draw W', '#d29922'),
+        { ...mkDataset('SM Clock MHz', '#bc8cff'), yAxisID: 'y2' },
+    ]},
+    options: gpuPowerOpts,
+});
+
+// ── DOM references ─────────────────────────────────────
+const $ = id => document.getElementById(id);
+
+// ── State ──────────────────────────────────────────────
+let paused = false;
+let pollMs = 2000;
+let everConnected = false;
+let latencyUnit = 'ms'; // 'ms' or 's'
+let lastHistory = null; // cache history for unit toggle without refetch
+let activeTab = 'server';
+
+function switchTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    $('tab-server').style.display = tab === 'server' ? '' : 'none';
+    $('tab-hardware').style.display = tab === 'hardware' ? '' : 'none';
+}
+
+function setLatencyUnit(unit) {
+    latencyUnit = unit;
+    document.querySelectorAll('.latency-unit-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.unit === unit);
+    });
+    chartLat.options.scales.y.title.text = unit === 'ms' ? 'Milliseconds' : 'Seconds';
+    chartLat.options.plugins.tooltip.callbacks.label = (ctx) =>
+        ctx.dataset.label + ': ' + (unit === 'ms' ? fmtLat(ctx.parsed.y / 1000) : fmtLat(ctx.parsed.y));
+    if (lastHistory) applyLatencyData(lastHistory);
+}
+
+function scaleLatency(arr) {
+    return latencyUnit === 'ms' ? arr.map(v => v * 1000) : arr;
+}
+
+function applyLatencyData(h) {
+    chartLat.data.labels = h.timestamps.map(fmtTime);
+    chartLat.data.datasets[0].data = scaleLatency(h.ttft_p50);
+    chartLat.data.datasets[1].data = scaleLatency(h.tpot_p50);
+    chartLat.data.datasets[2].data = scaleLatency(h.itl_p50);
+    chartLat.data.datasets[3].data = scaleLatency(h.e2e_p50);
+    chartLat.update('none');
+}
+
+// ── Button handlers ────────────────────────────────────
+$('pause-btn').addEventListener('click', () => {
+    paused = !paused;
+    $('pause-btn').textContent = paused ? 'Resume' : 'Pause';
+    $('pause-btn').classList.toggle('active', paused);
+});
+// ── Export modal handlers ──────────────────────────────
+function toLocalISO(ts) {
+    // Convert unix timestamp to datetime-local input value
+    const d = new Date(ts * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function updateExportInfo() {
+    if (!lastHistory || !lastHistory.timestamps.length) {
+        $('export-info').textContent = 'No data collected yet.';
+        return;
+    }
+    const s = $('export-start').value;
+    const e = $('export-end').value;
+    if (!s || !e) return;
+    const startTs = new Date(s).getTime() / 1000;
+    const endTs = new Date(e).getTime() / 1000;
+    const total = lastHistory.timestamps.length;
+    const inRange = lastHistory.timestamps.filter(t => t >= startTs && t <= endTs).length;
+    $('export-info').textContent = `${inRange} of ${total} data points in selected range`;
+}
+function showExportModal() {
+    const modal = $('export-modal');
+    // Set default range to full collected data
+    if (lastHistory && lastHistory.timestamps.length > 0) {
+        const firstTs = lastHistory.timestamps[0];
+        const lastTs = lastHistory.timestamps[lastHistory.timestamps.length - 1];
+        $('export-start').value = toLocalISO(firstTs);
+        $('export-end').value = toLocalISO(lastTs);
+        $('export-start').min = toLocalISO(firstTs);
+        $('export-start').max = toLocalISO(lastTs);
+        $('export-end').min = toLocalISO(firstTs);
+        $('export-end').max = toLocalISO(lastTs);
+        const fmtT = ts => new Date(ts * 1000).toLocaleTimeString([], { hour12: true, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        $('export-available').textContent = `Available data: ${fmtT(firstTs)} — ${fmtT(lastTs)} (${lastHistory.timestamps.length} points)`;
+    } else {
+        $('export-available').textContent = 'No data collected yet.';
+    }
+    updateExportInfo();
+    modal.style.display = 'flex';
+}
+function hideExportModal() {
+    $('export-modal').style.display = 'none';
+}
+async function doExport(useRange) {
+    let url = '/api/export/csv';
+    if (useRange) {
+        const s = $('export-start').value;
+        const e = $('export-end').value;
+        if (s && e) {
+            // datetime-local gives local time strings — convert to unix timestamps
+            const startTs = Math.floor(new Date(s).getTime() / 1000);
+            const endTs = Math.floor(new Date(e).getTime() / 1000);
+            if (isNaN(startTs) || isNaN(endTs)) {
+                alert('Invalid date range');
+                return;
+            }
+            url += `?start=${startTs}&end=${endTs}`;
+        }
+    }
+    // Use fetch + blob for reliable download with query params
+    try {
+        const resp = await fetch(url);
+        const blob = await resp.blob();
+        const filename = resp.headers.get('Content-Disposition')?.match(/filename="(.+)"/)?.[1] || 'vllm_metrics.csv';
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(a.href);
+    } catch (err) {
+        alert('Export failed: ' + err.message);
+    }
+    hideExportModal();
+}
+$('export-btn').addEventListener('click', showExportModal);
+$('export-cancel-btn').addEventListener('click', hideExportModal);
+$('export-all-btn').addEventListener('click', () => doExport(false));
+$('export-range-btn').addEventListener('click', () => doExport(true));
+$('export-start').addEventListener('change', updateExportInfo);
+$('export-end').addEventListener('change', updateExportInfo);
+$('export-modal').addEventListener('click', (e) => {
+    if (e.target === $('export-modal')) hideExportModal();
+});
+
+// ── Data fetch & update ────────────────────────────────
+async function fetchData() {
+    if (paused) return;
+    try {
+        const resp = await fetch('/api/data');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        updateUI(data);
+    } catch (e) {
+        // Network error to our own server — likely dev issue
+    }
+}
+
+function updateUI(data) {
+    // Connection status
+    const badge = $('status-badge');
+    const statusText = $('status-text');
+    if (data.connected) {
+        badge.className = 'status-badge connected';
+        statusText.textContent = 'Connected';
+        if (!everConnected) {
+            everConnected = true;
+            $('overlay').classList.remove('visible');
+        }
+    } else {
+        badge.className = 'status-badge disconnected';
+        statusText.textContent = data.error || 'Disconnected';
+        if (!everConnected) {
+            $('overlay-error').textContent = data.error || '';
+        }
+    }
+
+    // Header info
+    $('model-name').textContent = data.model_name || '—';
+    $('server-url').textContent = data.server_url || '—';
+    $('poll-interval').textContent = data.poll_interval || 2;
+    pollMs = (data.poll_interval || 2) * 1000;
+
+    if (!data.current) return;
+    const c = data.current;
+
+    // ── Metric cards ───────────────────────────────────
+    $('v-running').textContent    = fmtInt(c.requests_running);
+    $('v-waiting').textContent    = fmtInt(c.requests_waiting);
+    $('v-prompt-tps').textContent = fmtNum(c.prompt_tokens_per_sec);
+    $('v-gen-tps').textContent    = fmtNum(c.generation_tokens_per_sec);
+    $('v-kv-cache').textContent   = fmtPct(c.kv_cache_usage);
+    $('v-kv-bar').style.width     = (c.kv_cache_usage * 100) + '%';
+    $('v-rps').textContent        = fmtNum(c.requests_per_sec);
+    $('v-total-req').textContent  = fmtInt(c.request_success_total);
+    $('v-preempt').textContent    = fmtInt(c.num_preemptions);
+    $('data-points').textContent  = c.uptime_points || 0;
+
+    // Color KV cache bar by utilization
+    const kvBar = $('v-kv-bar');
+    if (c.kv_cache_usage > 0.9) kvBar.style.background = 'var(--red)';
+    else if (c.kv_cache_usage > 0.7) kvBar.style.background = 'var(--orange)';
+    else kvBar.style.background = 'var(--cyan)';
+
+    // ── GPU cards ───────────────────────────────────────
+    if (c.gpu_memory_total_mb > 0) {
+        $('v-gpu-util').textContent = c.gpu_utilization.toFixed(0) + '%';
+        $('v-gpu-util-bar').style.width = c.gpu_utilization + '%';
+        const guBar = $('v-gpu-util-bar');
+        if (c.gpu_utilization > 90) guBar.style.background = 'var(--red)';
+        else if (c.gpu_utilization > 70) guBar.style.background = 'var(--orange)';
+        else guBar.style.background = 'var(--green)';
+
+        const memPct = (c.gpu_memory_used_mb / c.gpu_memory_total_mb * 100).toFixed(1);
+        $('v-gpu-mem').textContent = memPct + '%';
+        $('v-gpu-mem-detail').textContent = fmtInt(c.gpu_memory_used_mb) + ' / ' + fmtInt(c.gpu_memory_total_mb) + ' MB';
+
+        $('v-gpu-temp').textContent = c.gpu_temperature_c.toFixed(0) + '°C';
+        $('v-gpu-temp').style.color = c.gpu_temperature_c > 85 ? 'var(--red)' : c.gpu_temperature_c > 70 ? 'var(--orange)' : 'var(--text)';
+
+        $('v-gpu-power').textContent = c.gpu_power_draw_w.toFixed(1) + 'W';
+        $('v-gpu-power-detail').textContent = c.gpu_power_draw_w.toFixed(1) + ' / ' + c.gpu_power_limit_w.toFixed(0) + ' W';
+
+        $('v-gpu-clock').textContent = c.gpu_sm_clock_mhz.toFixed(0) + ' MHz';
+        $('v-gpu-clock-detail').textContent = 'Max: ' + c.gpu_sm_clock_max_mhz.toFixed(0) + ' MHz';
+
+        $('v-gpu-membw').textContent = c.gpu_memory_utilization.toFixed(0) + '%';
+    }
+    if (data.gpu_name) $('v-gpu-name').textContent = data.gpu_name;
+
+    // ── Latency table ──────────────────────────────────
+    $('lat-ttft-50').textContent = fmtLat(c.ttft_p50);
+    $('lat-ttft-95').textContent = fmtLat(c.ttft_p95);
+    $('lat-ttft-99').textContent = fmtLat(c.ttft_p99);
+    $('lat-tpot-50').textContent = fmtLat(c.tpot_p50);
+    $('lat-tpot-95').textContent = fmtLat(c.tpot_p95);
+    $('lat-tpot-99').textContent = fmtLat(c.tpot_p99);
+    $('lat-itl-50').textContent  = fmtLat(c.itl_p50);
+    $('lat-itl-95').textContent  = fmtLat(c.itl_p95);
+    $('lat-itl-99').textContent  = fmtLat(c.itl_p99);
+    $('lat-e2e-50').textContent  = fmtLat(c.e2e_p50);
+    $('lat-e2e-95').textContent  = fmtLat(c.e2e_p95);
+    $('lat-e2e-99').textContent  = fmtLat(c.e2e_p99);
+
+    // ── Charts ─────────────────────────────────────────
+    if (!data.history) return;
+    const h = data.history;
+    const labels = h.timestamps.map(fmtTime);
+
+    // Request Activity
+    chartReq.data.labels = labels;
+    chartReq.data.datasets[0].data = h.requests_running;
+    chartReq.data.datasets[1].data = h.requests_waiting;
+    chartReq.update('none');
+
+    // Token Throughput
+    chartTok.data.labels = labels;
+    chartTok.data.datasets[0].data = h.prompt_tokens_per_sec;
+    chartTok.data.datasets[1].data = h.generation_tokens_per_sec;
+    chartTok.update('none');
+
+    // Latency p50
+    lastHistory = h;
+    applyLatencyData(h);
+
+    // Cache
+    chartCache.data.labels = labels;
+    chartCache.data.datasets[0].data = h.kv_cache_usage;
+    chartCache.data.datasets[1].data = h.prefix_cache_hit_rate;
+    chartCache.update('none');
+
+    // GPU charts (only if data present)
+    if (h.gpu_utilization && h.gpu_utilization.some(v => v > 0)) {
+        chartGpuUtil.data.labels = labels;
+        chartGpuUtil.data.datasets[0].data = h.gpu_utilization;
+        chartGpuUtil.data.datasets[1].data = h.gpu_memory_utilization;
+        chartGpuUtil.data.datasets[2].data = h.gpu_temperature_c;
+        chartGpuUtil.update('none');
+
+        chartGpuPower.data.labels = labels;
+        chartGpuPower.data.datasets[0].data = h.gpu_power_draw_w;
+        chartGpuPower.data.datasets[1].data = h.gpu_sm_clock_mhz;
+        chartGpuPower.update('none');
+    }
+}
+
+// ── Poll loop ──────────────────────────────────────────
+async function loop() {
+    await fetchData();
+    setTimeout(loop, pollMs);
+}
+loop();
+</script>
+</body>
+</html>
